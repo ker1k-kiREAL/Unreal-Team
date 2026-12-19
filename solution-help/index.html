@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Спектрограмма</title>
+<meta name="claude:search" content="Простой онлайн-инструмент: перетащите MP3 или MP4, и он нарисует чёрно-белую спектрограмму звука. Звук можно развернуть задом наперёд, ускорить или замедлить, поднять или опустить тон независимо друг от друга. Похоже на мини-аудиоредактор или спектральный анализатор.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f3f1,#0b0b0b);--ink:light-dark(#0b0b0b,#f1f1f1);--mut:light-dark(#5c5c5c,#9a9a9a);--line:light-dark(#d4d4d0,#2a2a2a);--card:light-dark(#fff,#151515)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1{font:700 clamp(32px,6vw,48px)/1.05 "Inter Tight",Inter,sans-serif;margin:0;letter-spacing:-.02em}
+main{max-width:1240px;margin:0 auto;padding:24px 16px 48px}
+button,input,label{font:inherit;color:inherit}
+button{min-height:44px;padding:0 18px;border:1.5px solid var(--ink);background:transparent;border-radius:999px;cursor:pointer;font-weight:500}
+button.on,button.pri{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible,#drop:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px;margin-bottom:18px}
+header p{margin:6px 0 0;color:var(--mut)}
+#drop{border:1.5px dashed var(--mut);border-radius:14px;padding:14px 18px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;cursor:pointer;background:var(--card)}
+#drop.over{border-color:var(--ink);border-style:solid}
+#drop b{font-weight:500}
+#fname{color:var(--mut);overflow-wrap:anywhere}
+</style>
+<header>
+  <div>
+    <h1>Спектрограмма</h1>
+    <p>Бросьте MP3 или MP4 — увидите звук. Разверните, ускорьте, смените тон.</p>
+  </div>
+</header>
+<label id="drop" tabindex="0">
+  <input id="file" type="file" accept="audio/*,video/mp4,.mp3,.mp4,.m4a,.wav,.ogg,.webm" hidden>
+  <b>Перетащите файл сюда</b><span style="color:var(--mut)">или нажмите, чтобы выбрать</span>
+  <span id="fname">Сейчас загружен: демо-звук</span>
+</label>
+
+<style>
+#view{position:relative;margin-top:16px;background:#000;border-radius:14px;overflow:hidden;touch-action:pan-y;cursor:crosshair;user-select:none}
+#cv{display:block;width:100%;height:clamp(240px,45vh,420px)}
+#busy{position:absolute;inset:0;display:none;place-items:center;background:rgba(0,0,0,.55);color:#fff;font-weight:500}
+#busy.show{display:grid}
+#bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-top:10px;color:var(--mut);font-size:14px}
+#time{font-variant-numeric:tabular-nums;color:var(--ink);font-size:16px}
+</style>
+<div id="view">
+  <canvas id="cv"></canvas>
+  <div id="busy">Обработка…</div>
+</div>
+<div id="bar">
+  <span id="time">0:00.0 / 0:00.0</span>
+  <span>Клик — перейти · тяни — листать · Ctrl/⌘ + колесо — масштаб · линию «Морзе» тяни вверх/вниз или дважды кликни на нужной частоте</span>
+</div>
+
+<style>
+#ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-top:18px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.box h2{font:700 18px/1.2 "Inter Tight",Inter,sans-serif;margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.sl{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin:10px 0 4px;font-size:15px}
+.sl output{font-variant-numeric:tabular-nums;font-weight:500}
+.sl input{grid-column:1/-1}
+input[type=range]{width:100%;height:32px;accent-color:var(--ink);font-size:16px}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.chk input{width:22px;height:22px;accent-color:var(--ink)}
+.note{color:var(--mut);font-size:14px;margin:8px 0 0}
+</style>
+<section id="ctl">
+  <div class="box">
+    <h2>Воспроизведение</h2>
+    <div class="row">
+      <button id="play" class="pri">▶ Играть</button>
+      <button id="stop">■ Стоп</button>
+    </div>
+    <label class="chk"><input id="rev" type="checkbox"> Развернуть звук (задом наперёд)</label>
+    <label class="chk"><input id="loop" type="checkbox"> Повтор</label>
+    <div class="sl"><label for="vol">Громкость</label><output id="volO">80%</output><input id="vol" type="range" min="0" max="100" value="80"></div>
+  </div>
+  <div class="box">
+    <h2>Скорость и тон</h2>
+    <div class="sl"><label for="spd">Скорость</label><output id="spdO">1.00×</output><input id="spd" type="range" min="0.5" max="3" step="0.05" value="1"></div>
+    <div class="sl"><label for="pit">Тон</label><output id="pitO">0 полутонов</output><input id="pit" type="range" min="-12" max="12" step="1" value="0"></div>
+    <div class="row" style="margin-top:8px"><button id="reset">Сбросить</button></div>
+    <p class="note">Скорость и тон меняются независимо и работают и для развёрнутого звука.</p>
+  </div>
+  <div class="box">
+    <h2>Вид</h2>
+    <div class="sl"><label for="zoom">Масштаб</label><output id="zoomO">1×</output><input id="zoom" type="range" min="0" max="6" step="0.01" value="0"></div>
+    <div class="sl"><label for="con">Контраст (диапазон дБ)</label><output id="conO">80 дБ</output><input id="con" type="range" min="30" max="120" step="1" value="80"></div>
+    <label class="chk"><input id="inv" type="checkbox"> Инверсия (чёрное на белом)</label>
+  </div>
+  <div class="box" id="mbox">
+    <h2>Морзянка</h2>
+    <div id="mtext" aria-live="polite">—</div>
+    <div id="mcode"></div>
+    <div id="minfo" class="note"></div>
+    <div class="mgrid">
+      <div class="row" role="radiogroup" aria-label="Алфавит">
+        <label class="chk"><input type="radio" name="abc" id="abcL" value="L" checked> Латиница</label>
+        <label class="chk"><input type="radio" name="abc" id="abcR" value="R"> Кириллица</label>
+      </div>
+      <div class="frow">
+        <label for="mf">Частота тона, Гц</label>
+        <input id="mf" type="number" min="100" max="5000" step="10" placeholder="авто">
+        <button id="mauto">Авто</button>
+      </div>
+      <div class="sl"><label for="msens">Порог</label><output id="msensO">50%</output><input id="msens" type="range" min="10" max="90" value="50"></div>
+      <div class="row"><label class="chk"><input id="mshow" type="checkbox" checked> Показывать на спектрограмме</label><button id="mcopy">Копировать текст</button></div>
+    </div>
+  </div>
+</section>
+<style>
+#mbox{grid-column:1/-1}
+#mtext{font:700 clamp(22px,3.5vw,32px)/1.25 "Inter Tight",Inter,sans-serif;overflow-wrap:anywhere;letter-spacing:.02em}
+#mcode{font-size:15px;color:var(--mut);margin-top:6px;overflow-wrap:anywhere;letter-spacing:.08em}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:6px 18px;align-items:center;margin-top:8px}
+.frow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.frow label{width:100%;font-size:15px}
+.frow input{width:120px;min-height:44px;font-size:16px;padding:0 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg)}
+</style>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const AC=window.AudioContext||window.webkitAudioContext;
+const ctx=new AC();
+const gain=ctx.createGain();gain.gain.value=.8;gain.connect(ctx.destination);
+
+// ---------- FFT ----------
+const N=2048,H2=N/2,ROWS=512;
+const cosT=new Float32Array(H2),sinT=new Float32Array(H2),brv=new Uint32Array(N),win=new Float32Array(N);
+for(let i=0;i<H2;i++){cosT[i]=Math.cos(2*Math.PI*i/N);sinT[i]=Math.sin(2*Math.PI*i/N)}
+for(let i=0,b=Math.log2(N);i<N;i++){let r=0;for(let j=0;j<b;j++)r|=((i>>j)&1)<<(b-1-j);brv[i]=r}
+for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/N);
+function fft(re,im){
+  for(let i=0;i<N;i++){const j=brv[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+  for(let size=2;size<=N;size<<=1){const h=size>>1,st=N/size;
+    for(let i=0;i<N;i+=size)for(let j=0;j<h;j++){const k=j*st,c=cosT[k],s=sinT[k],a=i+j,b=a+h;
+      const tr=re[b]*c+im[b]*s,ti=im[b]*c-re[b]*s;re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti}}
+}
+
+// ---------- state ----------
+let buf=null,revBuf=null,out=null,D=0;
+let spec=null;// {db,cols,max,off}
+let node=null,playing=false,startCtx=0,startSrc=0,pausePos=0;
+let v0=0,zoom=1,dirty=true,job=0;
+const S={rev:false,spd:1,pit:0,loop:false,range:80,inv:false,mshow:true,abc:'L',sens:50};
+
+// ---------- morse tables ----------
+const tbl=s=>Object.fromEntries(s.split(' ').map(p=>[p[0],p.slice(1)]));
+const DIG='0----- 1.---- 2..--- 3...-- 4....- 5..... 6-.... 7--... 8---.. 9----.';
+const LAT=tbl('A.- B-... C-.-. D-.. E. F..-. G--. H.... I.. J.--- K-.- L.-.. M-- N-. O--- P.--. Q--.- R.-. S... T- U..- V...- W.-- X-..- Y-.-- Z--.. '+DIG+' ..-.-.- ,--..-- ?..--.. /-..-. =-...- !-.-.-- @.--.-. :---... (-.--. )-.--.- +.-.-. ;-.-.-. "'+'.-..-.');
+const RUS=tbl('А.- Б-... В.-- Г--. Д-.. Е. Ж...- З--.. И.. Й.--- К-.- Л.-.. М-- Н-. О--- П.--. Р.-. С... Т- У..- Ф..-. Х.... Ц-.-. Ч---. Ш---- Щ--.- Ь-..- Ы-.-- Э..-.. Ю..-- Я.-.- '+DIG+' ...... ,.-.-.- ?..--.. /-..-. =-...- !--..-- :---... ;-.-.-.');
+const inv=o=>{const r={};for(const k in o)r[o[k]]=k;return r};
+const DEC={L:Object.assign(inv(LAT),{'...---...':'SOS'}),R:Object.assign(inv(RUS),{'...---...':'SOS'})};
+let mfreq=null,M=null;
+
+function detectFreq(x,sr){
+  const len=x.length,F=Math.min(400,Math.max(1,Math.floor(len/N))),k0=Math.floor(150/sr*N),k1=Math.min(H2,Math.ceil(3500/sr*N));
+  const s1=new Float64Array(H2+1),s2=new Float64Array(H2+1),re=new Float32Array(N),im=new Float32Array(N);
+  for(let f=0;f<F;f++){const st=Math.floor(f*(len-N)/Math.max(1,F-1));if(st<0)break;
+    for(let i=0;i<N;i++){re[i]=x[st+i]*win[i];im[i]=0}fft(re,im);
+    for(let k=k0;k<=k1;k++){const m=Math.sqrt(re[k]*re[k]+im[k]*im[k]);s1[k]+=m;s2[k]+=m*m}}
+  let best=0,bk=k0;
+  for(let k=k0;k<=k1;k++){const mean=s1[k]/F,sd=Math.sqrt(Math.max(0,s2[k]/F-mean*mean));if(sd>best){best=sd;bk=k}}
+  // parabolic refine
+  const a=s1[bk-1]||0,b=s1[bk],c=s1[bk+1]||0,p=(a-2*b+c)?.5*(a-c)/(a-2*b+c):0;
+  return (bk+p)*sr/N;
+}
+function morse(){
+  if(!buf){M=null;return}
+  const sr=buf.sampleRate,len=buf.length,ch=buf.numberOfChannels,x=new Float32Array(len);
+  for(let c=0;c<ch;c++){const d=buf.getChannelData(c);for(let i=0;i<len;i++)x[i]+=d[i]/ch}
+  const freq=mfreq||detectFreq(x,sr);
+  // goertzel envelope: 10 ms window, 4 ms hop
+  const W=Math.round(sr*.01),Hp=Math.round(sr*.004),co=2*Math.cos(2*Math.PI*freq/sr),env=[];
+  for(let s=0;s+W<=len;s+=Hp){let q1=0,q2=0;for(let i=0;i<W;i++){const q=x[s+i]+co*q1-q2;q2=q1;q1=q}env.push(Math.log10(q1*q1+q2*q2-co*q1*q2+1e-12))}
+  if(env.length<10){M={freq,on:[],letters:[],dot:.06};showMorse('',[],freq,0);return}
+  const sorted=[...env].sort((a,b)=>a-b),lo=sorted[Math.floor(sorted.length*.2)],hi=sorted[Math.floor(sorted.length*.98)];
+  const thr=lo+(hi-lo)*S.sens/100,hy=(hi-lo)*.05,dt=Hp/sr,off=W/2/sr;
+  // runs
+  let on=false,st=0;const runs=[];
+  for(let i=0;i<env.length;i++){const v=env[i];
+    if(!on&&v>thr+hy){on=true;st=i}else if(on&&v<thr-hy){on=false;runs.push([st*dt+off,i*dt+off])}}
+  if(on)runs.push([st*dt+off,env.length*dt+off]);
+  // merge tiny gaps, drop tiny blips
+  const R=[];for(const r of runs){if(R.length&&r[0]-R[R.length-1][1]<.012)R[R.length-1][1]=r[1];else R.push(r)}
+  const ons=R.filter(r=>r[1]-r[0]>.015);
+  if(hi-lo<.8||!ons.length){M={freq,on:[],letters:[],dot:.06};showMorse('',[],freq,0);return}
+  // 2-means on durations to find dot length
+  const du=ons.map(r=>r[1]-r[0]);let c1=Math.min(...du),c2=Math.max(...du);
+  for(let it=0;it<20;it++){let a=0,na=0,b=0,nb=0;for(const v of du){if(Math.abs(v-c1)<=Math.abs(v-c2)){a+=v;na++}else{b+=v;nb++}}if(na)c1=a/na;if(nb)c2=b/nb}
+  const dot=c2/c1>2?(c1+c2/3)/2:(c1<.1?c1:c1/3);
+  const letters=[],codes=[];let cur='',lt=ons[0][0],text='';
+  const flush=()=>{if(!cur)return;const chr=DEC[S.abc][cur]||'?';letters.push({t:lt,ch:chr});text+=chr;codes.push(cur);cur=''};
+  for(let i=0;i<ons.length;i++){const r=ons[i];
+    if(i>0){const gap=r[0]-ons[i-1][1];
+      if(gap>=5*dot){flush();text+=' ';codes.push('/');lt=r[0]}else if(gap>=2*dot){flush();lt=r[0]}}
+    cur+=(r[1]-r[0])<2*dot?'.':'-'}
+  flush();
+  M={freq,on:ons,letters,dot};
+  showMorse(text.trim(),codes,freq,1.2/dot);
+}
+function showMorse(text,codes,freq,wpm){
+  $('mtext').textContent=text||'Морзянка не найдена';
+  $('mcode').textContent=codes.join(' ').replace(/\./g,'·').replace(/-/g,'−');
+  $('minfo').textContent=text?('Тон ≈ '+Math.round(freq)+' Гц'+(mfreq?' (задано вручную)':' (найдено автоматически)')+' · скорость ≈ '+Math.round(wpm)+' слов/мин · распознаётся исходный звук, без разворота и изменения скорости')
+    :('Проверено около '+Math.round(freq)+' Гц. Если сигнал есть, задайте частоту вручную или подвиньте порог.');
+  dirty=true;
+}
+
+const cv=$('cv'),g=cv.getContext('2d');
+const busy=on=>$('busy').classList.toggle('show',on);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const fmt=t=>{t=Math.max(0,t);const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
+
+// ---------- loading ----------
+async function loadBuffer(ab,name){
+  stop(true);buf=ab;revBuf=null;out=null;D=buf.duration;pausePos=0;v0=0;
+  $('fname').textContent='Сейчас загружен: '+name;
+  mfreq=null;$('mf').value='';
+  await buildSpec();morse();dirty=true;
+}
+async function loadFile(f){
+  if(!f)return;busy(true);$('busy').textContent='Декодирование…';
+  try{const arr=await f.arrayBuffer();const ab=await new Promise((res,rej)=>{const p=ctx.decodeAudioData(arr,res,rej);if(p&&p.catch)p.catch(rej)});await loadBuffer(ab,f.name)}
+  catch(e){$('fname').textContent='Не удалось прочитать звук из «'+f.name+'». Попробуйте MP3 или MP4 со звуковой дорожкой AAC.'}
+  busy(false);
+}
+function demo(){
+  const sr=ctx.sampleRate,len=Math.floor(sr*7),b=ctx.createBuffer(1,len,sr),d=b.getChannelData(0);
+  const notes=[220,277.2,329.6,440,329.6,277.2,220,164.8];
+  // morse keying: HELLO WORLD SOS at 18 WPM, 700 Hz
+  const dot=1.2/18,keys=[];let u=0;const t0=.5;
+  for(const w of 'HELLO WORLD SOS'.split(' ')){for(const ch of w){for(const s of LAT[ch]){const l=s==='.'?1:3;keys.push([t0+u*dot,t0+(u+l)*dot]);u+=l+1}u+=2}u+=4}
+  const len2=Math.max(len,Math.floor(sr*(t0+u*dot+.6))),b2=ctx.createBuffer(1,len2,sr),d2=b2.getChannelData(0);
+  let ki=0;
+  for(let i=0;i<len2;i++){const t=i/sr;let v=0;
+    const tm=t%4.8,n=Math.floor(tm/.6),lt=tm-n*.6,f=notes[n],e=Math.exp(-lt*4)*Math.min(1,lt*80);
+    for(let h=1;h<=4;h++)v+=Math.sin(2*Math.PI*f*h*t)/h*e*.1;
+    while(ki<keys.length&&keys[ki][1]<t)ki++;
+    if(ki<keys.length&&t>=keys[ki][0]){const a=Math.min(1,(t-keys[ki][0])/.004,(keys[ki][1]-t)/.004);v+=.4*a*Math.sin(2*Math.PI*700*t)}
+    d2[i]=v+(Math.random()-.5)*.01}
+  loadBuffer(b2,'демо-звук (мелодия + морзянка)');
+}
+
+// ---------- spectrogram ----------
+async function buildSpec(){
+  const my=++job;busy(true);
+  const sr=buf.sampleRate,len=buf.length,ch=buf.numberOfChannels;
+  const mono=new Float32Array(len);for(let c=0;c<ch;c++){const d=buf.getChannelData(c);for(let i=0;i<len;i++)mono[i]+=d[i]/ch}
+  const hop=Math.max(64,Math.ceil(len/8192)),cols=Math.max(1,Math.ceil(len/hop));
+  const fmin=30,fmax=sr/2,lo=new Float32Array(ROWS),hi=new Float32Array(ROWS);
+  for(let y=0;y<ROWS;y++){lo[y]=fmin*Math.pow(fmax/fmin,y/ROWS)/sr*N;hi[y]=fmin*Math.pow(fmax/fmin,(y+1)/ROWS)/sr*N}
+  const db=new Float32Array(cols*ROWS),re=new Float32Array(N),im=new Float32Array(N),mag=new Float32Array(H2+1);
+  let max=-1e9;
+  for(let c=0;c<cols;c++){
+    const st=c*hop-H2;
+    for(let i=0;i<N;i++){const k=st+i;re[i]=k>=0&&k<len?mono[k]*win[i]:0;im[i]=0}
+    fft(re,im);
+    for(let k=0;k<=H2;k++)mag[k]=re[k]*re[k]+im[k]*im[k];
+    for(let y=0;y<ROWS;y++){let m;
+      if(hi[y]-lo[y]<1){const x=(lo[y]+hi[y])/2,i0=Math.floor(x),fr=x-i0;m=mag[i0]*(1-fr)+mag[Math.min(H2,i0+1)]*fr}
+      else{m=0;for(let k=Math.floor(lo[y]),e=Math.min(H2,Math.ceil(hi[y]));k<=e;k++)if(mag[k]>m)m=mag[k]}
+      const v=10*Math.log10(m+1e-12);db[(ROWS-1-y)*cols+c]=v;if(v>max)max=v}
+    if(c%400===399){$('busy').textContent='Спектрограмма… '+Math.round(c/cols*100)+'%';await sleep(0);if(my!==job)return}
+  }
+  const off=document.createElement('canvas');off.width=cols;off.height=ROWS;
+  spec={db,cols,max,off,sr};paint();busy(false);$('busy').textContent='Обработка…';
+}
+function paint(){
+  if(!spec)return;const {db,cols,max,off}=spec,c2=off.getContext('2d'),img=c2.createImageData(cols,ROWS),p=img.data,r=S.range,base=max-r;
+  for(let i=0;i<db.length;i++){let v=(db[i]-base)/r;v=v<0?0:v>1?1:v;v=Math.pow(v,1.4)*255;if(S.inv)v=255-v;const j=i*4;p[j]=p[j+1]=p[j+2]=v;p[j+3]=255}
+  c2.putImageData(img,0,0);dirty=true;
+}
+
+// ---------- audio processing ----------
+function resample(x,p){const L=Math.floor(x.length/p),y=new Float32Array(L);
+  for(let i=0;i<L;i++){const t=i*p,i0=t|0,f=t-i0;y[i]=x[i0]*(1-f)+(x[i0+1]||0)*f}return y}
+function stretch(chs,r){
+  const len=chs[0].length,Hs=1024,Ha=Hs/r,tol=512;
+  if(len<N*2)return chs;
+  const dl=len>>3,m=new Float32Array(dl);
+  for(const x of chs)for(let i=0;i<dl;i++){let s=0;for(let j=0;j<8;j++)s+=x[i*8+j];m[i]+=s}
+  const outLen=Math.floor(len*r)+N,outs=chs.map(()=>new Float32Array(outLen));
+  let prev=0,k=0,end=0;
+  for(;;k++){
+    let pos;
+    if(k===0)pos=0;else{
+      const t=Math.round(k*Ha);if(t+N>=len)break;
+      const nat=(prev+Hs)>>3,a=Math.max(0,t-tol),b=Math.min(len-N,t+tol),L=Hs>>3;
+      let best=-1e30;pos=Math.min(Math.max(t,0),len-N);
+      for(let q=a;q<=b;q+=8){const c=q>>3;let dot=0,en=1e-9;
+        for(let i=0;i<L;i++){const v=m[c+i];dot+=v*m[nat+i];en+=v*v}
+        const sc=dot/Math.sqrt(en);if(sc>best){best=sc;pos=q}}
+    }
+    const o=k*Hs;if(o+N>outLen)break;
+    for(let c=0;c<chs.length;c++){const x=chs[c],y=outs[c];
+      for(let i=0;i<N;i++)y[o+i]+=x[pos+i]*((k===0&&i<Hs)?1:win[i])}
+    prev=pos;end=o+N;
+  }
+  return outs.map(y=>y.subarray(0,Math.min(end,Math.floor(len*r))));
+}
+function getBase(){
+  if(!S.rev)return buf;
+  if(!revBuf){revBuf=ctx.createBuffer(buf.numberOfChannels,buf.length,buf.sampleRate);
+    for(let c=0;c<buf.numberOfChannels;c++){const s=buf.getChannelData(c),d=revBuf.getChannelData(c),n=s.length;for(let i=0;i<n;i++)d[i]=s[n-1-i]}}
+  return revBuf;
+}
+async function process(){
+  const base=getBase(),p=Math.pow(2,S.pit/12),r=p/S.spd;
+  if(S.pit===0&&Math.abs(S.spd-1)<1e-3){out=base;return}
+  busy(true);await sleep(30);
+  let chs=[];for(let c=0;c<base.numberOfChannels;c++)chs.push(base.getChannelData(c));
+  if(p!==1)chs=chs.map(x=>resample(x,p));
+  if(Math.abs(r-1)>1e-3)chs=stretch(chs,r);
+  const b=ctx.createBuffer(chs.length,Math.max(1,chs[0].length),base.sampleRate);
+  chs.forEach((x,c)=>b.getChannelData(c).set(x));out=b;busy(false);
+}
+
+// ---------- transport ----------
+const cur=()=>playing?Math.min(D,startSrc+(ctx.currentTime-startCtx)*S.spd):pausePos;
+async function play(at){
+  if(!buf)return;if(ctx.state!=='running')try{await ctx.resume()}catch(e){}
+  if(!out)await process();
+  stop(true);let pos=at??pausePos;if(pos>=D-.01)pos=0;
+  node=ctx.createBufferSource();node.buffer=out;node.connect(gain);
+  const n=node;n.onended=()=>{if(n!==node)return;playing=false;node=null;pausePos=0;
+    if(S.loop)play(0);else setBtn()};
+  n.start(0,Math.min(out.duration,pos/S.spd));startCtx=ctx.currentTime;startSrc=pos;playing=true;setBtn();
+}
+function stop(keep){if(node){pausePos=cur();node.onended=null;try{node.stop()}catch(e){}node=null}playing=false;if(!keep)pausePos=0;setBtn()}
+function setBtn(){$('play').textContent=playing?'❚❚ Пауза':'▶ Играть'}
+let t;function changed(){out=null;clearTimeout(t);t=setTimeout(async()=>{if(playing){const p=cur();stop(true);await play(p)}},250)}
+
+// ---------- drawing ----------
+function size(){const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}dirty=true}
+const vw=()=>D/zoom;
+function clampV(){v0=Math.max(0,Math.min(D-vw(),v0))}
+function draw(){
+  const W=cv.width,H=cv.height,d=devicePixelRatio||1,bg=S.inv?'#fff':'#000',fg=S.inv?'#000':'#fff';
+  g.fillStyle=bg;g.fillRect(0,0,W,H);
+  if(spec&&D){const cols=spec.cols,w=vw();
+    g.imageSmoothingEnabled=true;g.save();
+    if(S.rev){g.translate(W,0);g.scale(-1,1);g.drawImage(spec.off,(D-v0-w)/D*cols,0,w/D*cols,ROWS,0,0,W,H)}
+    else g.drawImage(spec.off,v0/D*cols,0,w/D*cols,ROWS,0,0,W,H);
+    g.restore();
+    // freq labels
+    g.font=(11*d)+'px Inter,sans-serif';g.textBaseline='middle';
+    const fmax=spec.sr/2;for(const f of [100,250,500,1000,2000,5000,10000,20000]){if(f>=fmax)continue;
+      const y=H-Math.log(f/30)/Math.log(fmax/30)*H,lab=f>=1000?f/1000+'k':f+'';
+      g.fillStyle=S.inv?'rgba(255,255,255,.75)':'rgba(0,0,0,.6)';g.fillRect(0,y-7*d,30*d,14*d);
+      g.fillStyle=fg;g.globalAlpha=.85;g.fillText(lab,4*d,y);g.globalAlpha=1}
+    // time ticks
+    const step=[.1,.25,.5,1,2,5,10,15,30,60,120,300].find(s=>w/s<=8)||600;
+    g.fillStyle=fg;g.globalAlpha=.7;g.textBaseline='bottom';
+    for(let s=Math.ceil(v0/step)*step;s<v0+w;s+=step){const x=(s-v0)/w*W;g.fillRect(x,H-6*d,1*d,6*d);g.fillText(fmt(s).replace(/\.0$/,''),x+3*d,H-4*d)}
+    g.globalAlpha=1;
+    // morse overlay
+    if(S.mshow&&M&&M.freq){
+      const T=s=>((S.rev?D-s:s)-v0)/w*W,fmax=spec.sr/2,fy=H-Math.log(M.freq/30)/Math.log(fmax/30)*H;
+      // tuning line with band (filter width ≈ ±50 Hz)
+      const fyA=H-Math.log((M.freq+50)/30)/Math.log(fmax/30)*H,fyB=H-Math.log(Math.max(31,M.freq-50)/30)/Math.log(fmax/30)*H;
+      g.fillStyle=S.inv?'rgba(0,0,0,.12)':'rgba(255,255,255,.12)';g.fillRect(0,fyA,W,Math.max(2*d,fyB-fyA));
+      g.fillStyle=fg;g.globalAlpha=mdrag||mhover?1:.8;g.fillRect(0,fy-(mdrag||mhover?1.5:1)*d,W,(mdrag||mhover?3:2)*d);g.globalAlpha=1;
+      g.font='600 '+(12*d)+'px Inter,sans-serif';g.textBaseline='middle';
+      const lab='Морзе '+Math.round(M.freq)+' Гц '+(mfreq?'(вручную)':'(авто)')+' ⇕',lw=g.measureText(lab).width,ly=fy<24*d?fy+14*d:fy-14*d;
+      g.fillStyle=fg;g.fillRect(W-lw-16*d,ly-10*d,lw+12*d,20*d);g.fillStyle=bg;g.fillText(lab,W-lw-10*d,ly);
+      for(const r of M.on){const a=T(r[0]),b=T(r[1]),x0=Math.min(a,b),x1=Math.max(a,b);if(x1<0||x0>W)continue;g.fillRect(x0,2*d,Math.max(1,x1-x0),5*d)}
+      const pxLetter=M.dot*4/w*W;
+      if(pxLetter>9*d){g.font='600 '+(13*d)+'px Inter,sans-serif';g.textBaseline='top';
+        for(const L of M.letters){const x=T(L.t);if(x<-20*d||x>W+20*d)continue;
+          const tw=g.measureText(L.ch).width;g.fillStyle=S.inv?'rgba(255,255,255,.8)':'rgba(0,0,0,.65)';g.fillRect(x-2*d,10*d,tw+4*d,17*d);g.fillStyle=fg;g.fillText(L.ch,x,12*d)}}
+    }
+    // playhead
+    const c=cur();
+    if(playing&&(c<v0||c>v0+w)){v0=c-w*.1;clampV()}
+    const x=(c-v0)/w*W;g.fillStyle=S.inv?'#000':'#fff';g.fillRect(x-1*d,0,2*d,H);
+  }
+  $('time').textContent=fmt(cur())+' / '+fmt(D)+(S.spd!==1?'  ·  на выходе '+fmt(D/S.spd):'');
+}
+function loop(){if(playing||dirty){draw();dirty=false}requestAnimationFrame(loop)}
+
+// ---------- interaction ----------
+const xToT=cx=>{const r=cv.getBoundingClientRect();return v0+(cx-r.left)/r.width*vw()};
+let drag=null,mdrag=false,mhover=false;
+const fToY=f=>{const r=cv.getBoundingClientRect(),fmax=spec.sr/2;return r.top+r.height-Math.log(f/30)/Math.log(fmax/30)*r.height};
+const yToF=cy=>{const r=cv.getBoundingClientRect(),fmax=spec.sr/2,fr=Math.max(0,Math.min(1,(r.top+r.height-cy)/r.height));return Math.max(100,Math.min(5000,30*Math.pow(fmax/30,fr)))};
+const nearLine=cy=>S.mshow&&M&&M.freq&&spec&&Math.abs(cy-fToY(M.freq))<12;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);
+  if(nearLine(e.clientY)){mdrag=true;dirty=true;return}
+  drag={x:e.clientX,v:v0,moved:false}});
+cv.addEventListener('pointermove',e=>{
+  if(mdrag){mfreq=Math.round(yToF(e.clientY));M.freq=mfreq;$('mf').value=mfreq;remorse();dirty=true;return}
+  if(!drag){const h=nearLine(e.clientY);if(h!==mhover){mhover=h;cv.style.cursor=h?'ns-resize':'crosshair';dirty=true}return}
+  const dx=e.clientX-drag.x;if(Math.abs(dx)>4)drag.moved=true;
+  if(drag.moved){v0=drag.v-dx/cv.getBoundingClientRect().width*vw();clampV();dirty=true}});
+cv.addEventListener('pointerup',e=>{
+  if(mdrag){mdrag=false;clearTimeout(mt);morse();return}
+  if(drag&&!drag.moved&&D){const tt=Math.max(0,Math.min(D,xToT(e.clientX)));if(playing)play(tt);else{pausePos=tt;dirty=true}}drag=null});
+cv.addEventListener('dblclick',e=>{if(!spec||!S.mshow)return;mfreq=Math.round(yToF(e.clientY));$('mf').value=mfreq;morse()});
+cv.addEventListener('wheel',e=>{if(!D)return;
+  if(e.ctrlKey||e.metaKey){e.preventDefault();const tt=xToT(e.clientX),f=Math.exp(-e.deltaY*.002);setZoom(zoom*f,tt,e.clientX)}
+  else if(Math.abs(e.deltaX)>Math.abs(e.deltaY)||e.shiftKey){e.preventDefault();v0+=(e.deltaX||e.deltaY)/cv.clientWidth*vw();clampV();dirty=true}},{passive:false});
+function setZoom(z,anchorT,cx){z=Math.max(1,Math.min(Math.exp(6),z));
+  const r=cv.getBoundingClientRect(),fr=cx!=null?(cx-r.left)/r.width:.5,at=anchorT??(v0+vw()/2);
+  zoom=z;v0=at-fr*vw();clampV();$('zoom').value=Math.log(z);$('zoomO').textContent=(z<10?z.toFixed(1):Math.round(z))+'×';dirty=true}
+
+$('zoom').oninput=e=>setZoom(Math.exp(+e.target.value));
+$('con').oninput=e=>{S.range=+e.target.value;$('conO').textContent=S.range+' дБ';paint()};
+$('inv').onchange=e=>{S.inv=e.target.checked;paint()};
+$('vol').oninput=e=>{gain.gain.value=e.target.value/100;$('volO').textContent=e.target.value+'%'};
+$('spd').oninput=e=>{const p=cur();S.spd=+e.target.value;if(playing){startSrc=p;startCtx=ctx.currentTime}$('spdO').textContent=S.spd.toFixed(2)+'×';changed();dirty=true};
+$('pit').oninput=e=>{S.pit=+e.target.value;$('pitO').textContent=(S.pit>0?'+':'')+S.pit+' полутон'+(Math.abs(S.pit)%10===1&&Math.abs(S.pit)!==11?'':[2,3,4].includes(Math.abs(S.pit)%10)&&![12,13,14].includes(Math.abs(S.pit))?'а':'ов');changed()};
+$('rev').onchange=e=>{const p=cur();S.rev=e.target.checked;pausePos=D-p;if(playing){startSrc=D-p;startCtx=ctx.currentTime}v0=D-v0-vw();clampV();changed();dirty=true};
+$('loop').onchange=e=>S.loop=e.target.checked;
+let mt;const remorse=()=>{clearTimeout(mt);mt=setTimeout(morse,200)};
+for(const id of['abcL','abcR'])$(id).onchange=e=>{S.abc=e.target.value;morse()};
+$('msens').oninput=e=>{S.sens=+e.target.value;$('msensO').textContent=S.sens+'%';remorse()};
+$('mf').onchange=e=>{const v=+e.target.value;mfreq=v>=100&&v<=5000?v:null;morse()};
+$('mauto').onclick=()=>{mfreq=null;$('mf').value='';morse();if(M)$('mf').placeholder='авто ≈ '+Math.round(M.freq)};
+$('mshow').onchange=e=>{S.mshow=e.target.checked;dirty=true};
+$('mcopy').onclick=async()=>{try{await navigator.clipboard.writeText($('mtext').textContent);$('mcopy').textContent='Скопировано'}catch(e){$('mcopy').textContent='Не удалось'}setTimeout(()=>$('mcopy').textContent='Копировать текст',1500)};
+$('reset').onclick=()=>{$('spd').value=1;$('pit').value=0;$('spd').oninput({target:$('spd')});$('pit').oninput({target:$('pit')})};
+$('play').onclick=()=>playing?stop(true):play();
+$('stop').onclick=()=>{stop(false);dirty=true};
+addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|BUTTON/.test(document.activeElement.tagName)){e.preventDefault();$('play').click()}});
+
+const drop=$('drop');
+drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click()}});
+$('file').onchange=e=>loadFile(e.target.files[0]);
+for(const ev of['dragenter','dragover'])addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')});
+for(const ev of['dragleave','drop'])addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')});
+addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
+
+new ResizeObserver(size).observe(cv);size();
+demo();loop();
+}
+</script>
+</body>
+</html>
